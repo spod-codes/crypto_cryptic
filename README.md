@@ -1,6 +1,6 @@
 # Crypto Cryptic
 ### Team: [Byte Me]
-### Team Members: Suyashkumar Jain | Prit Panvalkar | Jatin Bamola
+### Team Members: Suyashkumar Jain | Prit Panvalkar
 ### Event: Echelon 2.0
 
 **Crypto Cryptic** is a real-time narrative intelligence dashboard that identifies and quantifies the "hidden" narratives driving the crypto markets. It converts qualitative data from social media (Reddit), news sources (Google News, CoinDesk), and on-chain sentiment into actionable trading signals using a local LLM reasoning layer.
