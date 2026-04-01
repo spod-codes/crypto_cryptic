@@ -6,6 +6,8 @@ import { NextResponse } from 'next/server'
 import { fetchAllRSSNarratives } from '@/lib/services/rss-service'
 import { clusterNarratives, detectConflicts, generateSignal } from '@/lib/services/narrative-engine'
 import { SUPPORTED_ASSETS, AssetInfo, NarrativeCluster, ConflictingNarratives, SignalData } from '@/lib/types'
+import { fetchFearAndGreed, FearAndGreedData } from '@/lib/services/fear-and-greed-service'
+import { get7DayHistory, saveHistoricalSignal, HistoryEntry } from '@/lib/services/db-service'
 
 export const dynamic = 'force-dynamic'
 // Node runtime — edge runtime cannot reach localhost:11434
@@ -45,6 +47,8 @@ interface SystemContext {
   signal:      SignalData | null
   sentiment:   { bullish: number; bearish: number; neutral: number; total: number }
   dataAvailable: boolean
+  fearAndGreed: FearAndGreedData | null
+  history:      HistoryEntry[]
 }
 
 async function fetchSystemContext(asset: AssetInfo, mode: QueryMode): Promise<SystemContext> {
@@ -52,7 +56,9 @@ async function fetchSystemContext(asset: AssetInfo, mode: QueryMode): Promise<Sy
     mode, asset,
     clusters: [], conflicts: [], signal: null,
     sentiment: { bullish: 0, bearish: 0, neutral: 0, total: 0 },
-    dataAvailable: false
+    dataAvailable: false,
+    fearAndGreed: null,
+    history: []
   }
 
   try {
@@ -62,19 +68,30 @@ async function fetchSystemContext(asset: AssetInfo, mode: QueryMode): Promise<Sy
     const clusters  = clusterNarratives(rssResult.items)
     const conflicts = detectConflicts(clusters)
     const signal    = generateSignal(clusters, conflicts, asset)
+    const fngData   = await fetchFearAndGreed()
+    const history   = await get7DayHistory(asset.base)
+
+    if (signal) {
+      await saveHistoricalSignal({
+        timestamp: new Date().toISOString(),
+        asset: asset.base,
+        signalType: signal.type,
+        signalProbability: signal.probability
+      })
+    }
 
     const sentiment = { bullish: 0, bearish: 0, neutral: 0, total: rssResult.items.length }
     rssResult.items.forEach(n => sentiment[n.sentiment]++)
 
-    return { mode, asset, clusters, conflicts, signal, sentiment, dataAvailable: true }
+    return { mode, asset, clusters, conflicts, signal, sentiment, dataAvailable: true, fearAndGreed: fngData?.[0] || null, history }
   } catch {
-    return base
+    return { ...base, fearAndGreed: null, history: [] }
   }
 }
 
 // ─── 3. PROMPT BUILDER ───────────────────────────────────────────────────────
 function buildPrompt(question: string, ctx: SystemContext): string {
-  const { asset, clusters, conflicts, signal, sentiment, mode, dataAvailable } = ctx
+  const { asset, clusters, conflicts, signal, sentiment, mode, dataAvailable, fearAndGreed, history } = ctx
 
   // System persona
   let prompt = `You are a crypto market intelligence assistant for the Crypto Narrative Intelligence system.
@@ -92,6 +109,15 @@ Do NOT hallucinate. If data is insufficient, say so clearly.\n\n`
       prompt += `SIGNAL: ${signal.type}  |  Probability: ${signal.probability}%  |  Confidence: ${signal.confidence}%\n`
       prompt += `Signal Reason: ${signal.reason}\n\n`
     }
+
+    // Fear and Greed & History
+    if (fearAndGreed) {
+      prompt += `MACRO SENTIMENT: Global Crypto Fear & Greed Index is at ${fearAndGreed.value} (${fearAndGreed.value_classification})\n`
+    }
+    if (history.length > 0) {
+      prompt += `7-DAY HISTORY: Analyzed ${history.length} recorded signals for ${asset.base} recently.\n`
+    }
+    prompt += '\n'
 
     // Sentiment
     const { bullish, bearish, neutral, total } = sentiment
@@ -155,7 +181,8 @@ async function callOllama(prompt: string): Promise<string> {
         num_predict: 400,   // keep answers tight
       }
     }),
-    signal: AbortSignal.timeout(60000) // 60s max for local LLM
+    signal: AbortSignal.timeout(60000), // 60s max for local LLM
+    cache: 'no-store' // Fix Next.js aggressive caching to ensure sync
   })
 
   if (!res.ok) {

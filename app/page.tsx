@@ -43,6 +43,7 @@ export default function Dashboard() {
       <DashboardHeader
         lastUpdated={data?.lastUpdated}
         dataSources={data?.dataSources}
+        fearAndGreed={data?.fearAndGreed}
         onRefresh={refresh}
         isLoading={isLoading}
       />

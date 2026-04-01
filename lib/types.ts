@@ -3,6 +3,7 @@
 export type SentimentType = 'bullish' | 'bearish' | 'neutral'
 export type LifecyclePhase = 'emergence' | 'acceleration' | 'peak' | 'decay'
 export type SignalType = 'BUY' | 'SELL' | 'HOLD'
+import { FearAndGreedData } from './services/fear-and-greed-service'
 
 export interface AssetInfo {
   symbol: string    // e.g. 'BTCUSDT'
@@ -83,6 +84,7 @@ export interface DashboardData {
   lastUpdated: Date
   signal: SignalData | null
   asset: AssetInfo
+  fearAndGreed: FearAndGreedData | null
 }
 
 export interface ChatMessage {

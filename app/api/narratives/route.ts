@@ -13,6 +13,7 @@ import {
 } from '@/lib/services/narrative-engine'
 import { fetchCryptoPrice } from '@/lib/services/crypto-asset-service'
 import { DataSourceStatus, DashboardData, SUPPORTED_ASSETS, AssetInfo } from '@/lib/types'
+import { fetchFearAndGreed } from '@/lib/services/fear-and-greed-service'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -25,10 +26,11 @@ export async function GET(req: Request) {
     const asset: AssetInfo =
       SUPPORTED_ASSETS.find(a => a.symbol === symbolParam) || SUPPORTED_ASSETS[0]
 
-    // Fetch narratives + price in parallel
-    const [rssResult, cryptoPrice] = await Promise.all([
+    // Fetch narratives + price + fear & greed in parallel
+    const [rssResult, cryptoPrice, fngResult] = await Promise.all([
       fetchAllRSSNarratives(asset),
-      fetchCryptoPrice(asset)
+      fetchCryptoPrice(asset),
+      fetchFearAndGreed(1)
     ])
 
     const clusters   = clusterNarratives(rssResult.items)
@@ -49,6 +51,12 @@ export async function GET(req: Request) {
         status:      cryptoPrice?.available ? 'available' as const : 'unavailable' as const,
         lastFetched: new Date(),
         itemCount:   cryptoPrice?.priceHistory.length || 0
+      },
+      {
+        name:        'Fear & Greed Index',
+        status:      fngResult && fngResult.length > 0 ? 'available' as const : 'unavailable' as const,
+        lastFetched: new Date(),
+        itemCount:   1
       }
     ]
 
@@ -61,7 +69,8 @@ export async function GET(req: Request) {
       dataSources,
       lastUpdated: new Date(),
       signal,
-      asset
+      asset,
+      fearAndGreed: fngResult && fngResult.length > 0 ? fngResult[0] : null
     }
 
     return NextResponse.json({
@@ -86,7 +95,7 @@ export async function GET(req: Request) {
       data: {
         narratives: [], clusters: [], cryptoPrice: null,
         narrativeVelocity: [], newsVolume: [], dataSources: [],
-        lastUpdated: new Date(), signal: null, asset
+        lastUpdated: new Date(), signal: null, asset, fearAndGreed: null
       },
       conflicts: [],
       meta: {

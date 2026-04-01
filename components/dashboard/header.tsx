@@ -1,17 +1,19 @@
 'use client'
 
-import { RefreshCw, Activity, Database } from 'lucide-react'
+import { RefreshCw, Activity, Database, TrendingUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DataSourceStatus } from '@/lib/types'
+import { FearAndGreedData } from '@/lib/services/fear-and-greed-service'
 
 interface HeaderProps {
   lastUpdated?: Date
   dataSources?: DataSourceStatus[]
+  fearAndGreed?: FearAndGreedData | null
   onRefresh?: () => void
   isLoading?: boolean
 }
 
-export function DashboardHeader({ lastUpdated, dataSources, onRefresh, isLoading }: HeaderProps) {
+export function DashboardHeader({ lastUpdated, dataSources, fearAndGreed, onRefresh, isLoading }: HeaderProps) {
   const availableSources = dataSources?.filter(s => s.status === 'available').length ?? 0
   const totalSources = dataSources?.length ?? 0
 
@@ -37,13 +39,27 @@ export function DashboardHeader({ lastUpdated, dataSources, onRefresh, isLoading
 
           <div className="flex items-center gap-4">
             {/* Data Sources Status */}
-            <div className="flex items-center gap-2 text-xs font-mono">
+            <div className="flex items-center gap-2 text-xs font-mono border-r border-border pr-4">
               <Database className="h-3.5 w-3.5 text-muted-foreground" />
               <span className="text-muted-foreground">SOURCES:</span>
               <span className={availableSources > 0 ? 'text-bullish' : 'text-muted-foreground'}>
                 {availableSources}/{totalSources}
               </span>
             </div>
+
+            {/* Fear & Greed Index */}
+            {fearAndGreed && (
+              <div className="flex items-center gap-2 text-xs font-mono border-r border-border pr-4">
+                <TrendingUp className="h-3.5 w-3.5 text-muted-foreground" />
+                <span className="text-muted-foreground">F&G INDEX:</span>
+                <span className={
+                  parseInt(fearAndGreed.value) > 55 ? 'text-bullish' : 
+                  parseInt(fearAndGreed.value) < 45 ? 'text-bearish' : 'text-foreground'
+                }>
+                  {fearAndGreed.value} ({fearAndGreed.value_classification})
+                </span>
+              </div>
+            )}
 
             {/* Last Updated */}
             {lastUpdated && (
