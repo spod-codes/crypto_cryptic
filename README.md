@@ -1,5 +1,5 @@
 # Crypto Cryptic
-### Team: [The Cryptic Degens]
+### Team: [Byte Me]
 ### Team Members: Suyashkumar Jain | Prit Panvalkar | Jatin Bamola
 ### Event: Echelon 2.0
 
