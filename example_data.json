@@ -1,0 +1,63 @@
+{
+    "narratives": [
+        {
+            "id": "r/Wallstreetsilver-1706131200000-0",
+            "title": "Comex Vaults Draining Rapidly - Registered Inventory at All Time Lows",
+            "content": "The latest report shows another 2 million ounces left the registered vaults today...",
+            "source": "r/Wallstreetsilver",
+            "sentiment": "bullish",
+            "keywords": [
+                "comex",
+                "vault",
+                "registered",
+                "inventory",
+                "drain"
+            ],
+            "publishedAt": "2026-01-24T10:00:00.000Z"
+        },
+        {
+            "id": "Google News-1706134800000-1",
+            "title": "Silver Prices Dip as Fed Signals Delay in Rate Cuts",
+            "content": "Precious metals faced headwinds today as the Federal Reserve indicated interest rates...",
+            "source": "Google News",
+            "sentiment": "bearish",
+            "keywords": [
+                "fed",
+                "rate",
+                "prices",
+                "dip"
+            ],
+            "publishedAt": "2026-01-24T11:00:00.000Z"
+        }
+    ],
+    "clusters": [
+        {
+            "id": "squeeze",
+            "name": "Silver Squeeze",
+            "description": "Coordinated buying to expose silver market manipulation",
+            "sentiment": "bullish",
+            "phase": "acceleration",
+            "strength": 85,
+            "velocity": 12.5,
+            "items": [ ...
+            ],
+            "sourceCount": 3,
+            "firstSeen": "2026-01-20T00:00:00.000Z",
+            "lastSeen": "2026-01-24T12:00:00.000Z"
+        }
+    ],
+    "conflicts": [
+        {
+            "narrative1": {
+                "name": "Silver Squeeze",
+                "sentiment": "bullish"
+            },
+            "narrative2": {
+                "name": "Hawkish Fed",
+                "sentiment": "bearish"
+            },
+            "conflictType": "opposing",
+            "description": "Bullish \"Silver Squeeze\" narrative conflicts with bearish \"Hawkish Fed\" narrative"
+        }
+    ]
+}
