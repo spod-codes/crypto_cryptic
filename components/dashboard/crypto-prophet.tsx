@@ -19,7 +19,7 @@ interface ChatMessage {
     sourcesAvailable: number
     ollamaUsed?:      boolean
   } | null
-  forecast?: { day: string; price: number; low: number; high: number }[] | null
+  forecast?: { day: string; open: number; high: number; low: number; close: number }[] | null
 }
 
 interface CryptoProphetProps {
@@ -65,14 +65,11 @@ function renderContent(text: string) {
   })
 }
 
-// Inline prediction chart component
-function ForecastChart({ data }: { data: { day: string; price: number; low: number; high: number }[] }) {
-  const W = 320, H = 140, PAD = 30
+// Inline prediction chart component — Professional Candlestick version
+function ForecastChart({ data }: { data: { day: string; open: number; high: number; low: number; close: number }[] }) {
+  const W = 340, H = 160, PAD = 30
   
-  const prices = data.map(d => d.price)
-  const lows   = data.map(d => d.low)
-  const highs  = data.map(d => d.high)
-  const allValues = [...prices, ...lows, ...highs]
+  const allValues = data.flatMap(d => [d.open, d.high, d.low, d.close])
   const minVal = Math.min(...allValues)
   const maxVal = Math.max(...allValues)
   const range  = maxVal - minVal || 1
@@ -80,56 +77,84 @@ function ForecastChart({ data }: { data: { day: string; price: number; low: numb
   const toX = (i: number) => PAD + (i / (data.length - 1)) * (W - PAD * 2)
   const toY = (v: number) => PAD + (1 - (v - minVal) / range) * (H - PAD * 2)
 
-  // Build SVG paths
-  const priceLine = data.map((d, i) => `${i === 0 ? 'M' : 'L'}${toX(i)},${toY(d.price)}`).join(' ')
-  const bandPath = data.map((d, i) => `${i === 0 ? 'M' : 'L'}${toX(i)},${toY(d.high)}`).join(' ')
-    + data.slice().reverse().map((d, i) => `L${toX(data.length - 1 - i)},${toY(d.low)}`).join(' ') + 'Z'
-
-  const startPrice = data[0].price
-  const endPrice = data[data.length - 1].price
-  const pctChange = ((endPrice - startPrice) / startPrice * 100).toFixed(1)
+  const startPrice = data[0].open
+  const endPrice = data[data.length - 1].close
   const isUp = endPrice >= startPrice
-
+  const pctChange = ((endPrice - startPrice) / startPrice * 100).toFixed(1)
   const duration = data.length - 1
 
+  const candleWidth = Math.min(10, (W - PAD * 2) / data.length * 0.7)
+
   return (
-    <div className="mt-3 rounded-lg border border-border/50 bg-background/50 p-3">
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-[10px] font-mono text-muted-foreground flex items-center gap-1">
-          <TrendingUp className="h-3 w-3" /> {duration}-DAY PROPHECY
+    <div className="mt-4 rounded-xl border border-primary/20 bg-black/40 p-4 shadow-2xl backdrop-blur-md">
+      <div className="flex items-center justify-between mb-3 border-b border-white/10 pb-2">
+        <span className="text-[10px] font-mono font-bold text-primary flex items-center gap-2">
+          <TrendingUp className="h-3.5 w-3.5" /> THE 15-DAY VISION
         </span>
-        <span className={`text-[11px] font-mono font-bold ${isUp ? 'text-green-400' : 'text-red-400'}`}>
-          {isUp ? '▲' : '▼'} {pctChange}%
-        </span>
+        <div className="flex items-center gap-2">
+          <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded ${isUp ? 'text-green-400 bg-green-400/10' : 'text-red-400 bg-red-400/10'}`}>
+            {isUp ? '▲' : '▼'} {pctChange}%
+          </span>
+        </div>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" preserveAspectRatio="xMidYMid meet">
-        {/* Confidence band */}
-        <path d={bandPath} fill={isUp ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)'} />
-        {/* Today marker */}
-        <line x1={toX(0)} y1={PAD} x2={toX(0)} y2={H - PAD} stroke="#555" strokeDasharray="3,3" />
-        {/* Price line */}
-        <path d={priceLine} fill="none" stroke={isUp ? '#22c55e' : '#ef4444'} strokeWidth="2" />
-        {/* Data points */}
-        {data.map((d, i) => (
-          <circle key={i} cx={toX(i)} cy={toY(d.price)} r={i === 0 ? 3 : 2}
-            fill={i === 0 ? '#fff' : isUp ? '#22c55e' : '#ef4444'} />
-        ))}
-        {/* Start label */}
-        <text x={toX(0)} y={H - 5} textAnchor="middle" fill="#888" fontSize="8" fontFamily="monospace">Today</text>
-        {/* End price label */}
-        <text x={toX(data.length - 1)} y={toY(endPrice) - 8} textAnchor="middle" fill={isUp ? '#22c55e' : '#ef4444'}
-          fontSize="9" fontFamily="monospace" fontWeight="bold">${endPrice.toLocaleString()}</text>
-        {/* End date label */}
-        <text x={toX(data.length - 1)} y={H - 5} textAnchor="middle" fill="#888" fontSize="8" fontFamily="monospace">
+
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto overflow-visible" preserveAspectRatio="xMidYMid meet">
+        {/* Grid lines */}
+        <line x1={PAD} y1={toY(maxVal)} x2={W - PAD} y2={toY(maxVal)} stroke="rgba(255,255,255,0.05)" strokeDasharray="2,2" />
+        <line x1={PAD} y1={toY(minVal)} x2={W - PAD} y2={toY(minVal)} stroke="rgba(255,255,255,0.05)" strokeDasharray="2,2" />
+
+        {/* Candles */}
+        {data.map((d, i) => {
+          const x = toX(i)
+          const yOpen = toY(d.open)
+          const yClose = toY(d.close)
+          const yHigh = toY(d.high)
+          const yLow = toY(d.low)
+          const isBull = d.close >= d.open
+          const color = isBull ? '#22c55e' : '#ef4444'
+
+          return (
+            <g key={i} className="transition-all duration-300">
+              {/* Wick */}
+              <line x1={x} y1={yHigh} x2={x} y2={yLow} stroke={color} strokeWidth="1" />
+              {/* Body */}
+              <rect
+                x={x - candleWidth / 2}
+                y={Math.min(yOpen, yClose)}
+                width={candleWidth}
+                height={Math.max(1, Math.abs(yOpen - yClose))}
+                fill={color}
+                opacity="0.8"
+              />
+            </g>
+          )
+        })}
+
+        {/* Today vertical marker */}
+        <line x1={toX(0)} y1={PAD - 10} x2={toX(0)} y2={H - PAD + 10} stroke="rgba(255,255,255,0.2)" strokeDasharray="4,4" />
+        <text x={toX(0)} y={H - 5} textAnchor="middle" fill="#555" fontSize="8" fontFamily="monospace">Present</text>
+        
+        {/* Prophet's Target */}
+        <text x={toX(data.length - 1)} y={toY(endPrice) - 10} textAnchor="middle" fill={isUp ? '#22c55e' : '#ef4444'}
+          fontSize="10" fontFamily="monospace" fontWeight="bold" className="drop-shadow-sm">
+          ${endPrice.toLocaleString()}
+        </text>
+        <text x={toX(data.length - 1)} y={H - 5} textAnchor="middle" fill="#555" fontSize="8" fontFamily="monospace">
           +{duration}d
         </text>
-        {/* Start price label */}
-        <text x={toX(0)} y={toY(startPrice) - 8} textAnchor="middle" fill="#aaa"
-          fontSize="9" fontFamily="monospace">${startPrice.toLocaleString()}</text>
       </svg>
-      <p className="text-[9px] font-mono text-muted-foreground/60 text-center mt-1">
-        Narrative-driven prophecy • Shaded area = confidence band • Not financial advice
-      </p>
+
+      <div className="flex items-center justify-between mt-3 px-1">
+        <div className="flex flex-col">
+          <span className="text-[9px] font-mono text-muted-foreground uppercase tracking-widest">Oracle Bias</span>
+          <span className={`text-[10px] font-mono font-bold ${isUp ? 'text-green-400' : 'text-red-400'}`}>
+            {isUp ? 'EXPONENTIAL UPSIDE' : 'STRUCTURAL DECAY'}
+          </span>
+        </div>
+        <div className="text-[9px] font-mono text-muted-foreground/60 text-right italic">
+          Grounded trade-candle projection • NFA
+        </div>
+      </div>
     </div>
   )
 }

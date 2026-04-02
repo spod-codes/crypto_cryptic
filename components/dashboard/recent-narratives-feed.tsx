@@ -15,7 +15,14 @@ const sentimentConfig: Record<SentimentType, { icon: typeof TrendingUp; color: s
 }
 
 export function RecentNarrativesFeed({ items, maxItems = 10 }: RecentNarrativesFeedProps) {
+  // Safe Deduplication before rendering to prevent React key collisions
+  const seenIds = new Set<string>()
   const sortedItems = [...items]
+    .filter(item => {
+      if (seenIds.has(item.id)) return false
+      seenIds.add(item.id)
+      return true
+    })
     .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
     .slice(0, maxItems)
 

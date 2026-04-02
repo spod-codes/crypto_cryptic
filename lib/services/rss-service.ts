@@ -104,8 +104,11 @@ async function fetchRSS(url: string): Promise<RSSItem[]> {
   try {
     const response = await fetch(url, {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; CryptoNarrativeBot/1.0)',
-        'Accept':     'application/rss+xml, application/xml, text/xml'
+        'User-Agent':     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept':         'application/rss+xml, application/xml, text/xml, */*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Cache-Control':   'no-cache',
+        'Pragma':          'no-cache'
       },
       signal: AbortSignal.timeout(10000)
     })
@@ -129,10 +132,12 @@ function rssToNarratives(items: RSSItem[], source: string, asset: AssetInfo): Na
       pubDate = new Date(Date.now() - offset)
     }
 
-    // Stable ID for deduplication: use source + slugified link (or title)
+    // Stable ID for deduplication: use source + slugified link (or title) + date segment
     // This prevents the same item from appearing multiple times if fetched again
-    const slug = (item.link || item.title).replace(/[^a-z0-9]/gi, '-').toLowerCase().slice(-50)
-    const id = `${source.toLowerCase().replace(/[^a-z0-9]/g, '')}-${slug}`
+    // We add a short date segment to ensure distinctness if a title is recycled
+    const dateStr = pubDate.toISOString().split('T')[0]
+    const slug = (item.link || item.title).replace(/[^a-z0-9]/gi, '-').toLowerCase().slice(-60)
+    const id = `${source.toLowerCase().replace(/[^a-z0-9]/g, '')}-${dateStr}-${slug}`
 
     return {
       id,
@@ -147,18 +152,70 @@ function rssToNarratives(items: RSSItem[], source: string, asset: AssetInfo): Na
   })
 }
 
-
-// Reddit crypto subreddits (asset-aware)
+// Reddit crypto subreddits (Direct JSON Sourcing with humanized fingerprinting)
 async function fetchRedditCrypto(asset: AssetInfo): Promise<NarrativeItem[]> {
-  const feeds = [
-    { url: 'https://www.reddit.com/r/CryptoCurrency/.rss',  source: 'r/CryptoCurrency'  },
-    { url: 'https://www.reddit.com/r/CryptoMarkets/.rss',   source: 'r/CryptoMarkets'   },
-    { url: `https://www.reddit.com/r/${asset.base}/.rss`,   source: `r/${asset.base}`   },
-  ]
+  const subreddits = ['CryptoCurrency', 'CryptoMarkets', asset.base]
   const results: NarrativeItem[] = []
-  for (const feed of feeds) {
-    const items = await fetchRSS(feed.url)
-    results.push(...rssToNarratives(items, feed.source, asset))
+
+  // Randomize User-Agent slightly to avoid hard-coded pattern detection
+  const userAgents = [
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+  ]
+
+  for (const sub of subreddits) {
+    const url = `https://www.reddit.com/r/${sub}/new.json?limit=25`
+    
+    // Add 500ms staggered delay to avoid burst rate-limiting
+    await new Promise(resolve => setTimeout(resolve, 500))
+
+    try {
+      const response = await fetch(url, {
+        headers: {
+          'User-Agent': userAgents[Math.floor(Math.random() * userAgents.length)],
+          'Accept': 'application/json',
+          'Accept-Language': 'en-US,en;q=0.9',
+          'Cache-Control': 'no-cache',
+          'Referer': 'https://www.reddit.com/'
+        },
+        signal: AbortSignal.timeout(8000),
+        cache: 'no-store'
+      })
+
+      if (!response.ok) {
+        if (response.status === 429) {
+          console.warn(`[RSS Service] Reddit (r/${sub}) rate-limited (429). Staggering future requests more heavily.`)
+        }
+        continue
+      }
+      
+      const data = await response.json()
+      const children = data?.data?.children || []
+      
+      if (children.length === 0) continue
+
+      const narratives: NarrativeItem[] = children.map((child: any) => {
+        const post = child.data
+        const fullText = `${post.title} ${post.selftext || ''}`
+        const slug = post.id || post.url.replace(/[^a-z0-9]/gi, '-').toLowerCase().slice(-50)
+        
+        return {
+          id: `reddit-${slug}`,
+          title: post.title,
+          content: post.selftext || '',
+          source: `r/${sub}`,
+          sourceUrl: `https://reddit.com${post.permalink}`,
+          publishedAt: new Date(post.created_utc * 1000),
+          sentiment: analyzeSentiment(fullText),
+          keywords: extractKeywords(fullText, asset)
+        }
+      })
+      
+      results.push(...narratives)
+    } catch (err) {
+      console.error(`[RSS Service] Failed to fetch Reddit JSON for r/${sub}:`, err)
+    }
   }
   return results
 }

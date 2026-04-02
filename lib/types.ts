@@ -132,6 +132,14 @@ export interface ConflictingNarratives {
   description: string
 }
 
+export interface ForecastCandle {
+  day: string
+  open: number
+  high: number
+  low: number
+  close: number
+}
+
 export interface CryptoPricePoint {
   date: string
   price: number
