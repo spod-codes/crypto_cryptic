@@ -78,9 +78,15 @@ const NARRATIVE_THEMES = [
 ]
 
 function calculateThemeMatch(item: NarrativeItem, theme: typeof NARRATIVE_THEMES[0]): number {
-  const itemText = `${item.title} ${item.content}`.toLowerCase()
-  const matched = theme.keywords.filter(kw => itemText.includes(kw))
-  return matched.length / theme.keywords.length
+  const itemText = ` ${item.title} ${item.content} `.toLowerCase()
+  // Use regex for word boundaries to avoid partial matches (e.g. "fund" in "fundamental")
+  let score = 0
+  theme.keywords.forEach(kw => {
+    const regex = new RegExp(`\\b${kw.toLowerCase()}\\b`, 'g')
+    const matches = itemText.match(regex)
+    if (matches) score += matches.length
+  })
+  return score
 }
 
 export function clusterNarratives(items: NarrativeItem[]): NarrativeCluster[] {
@@ -300,16 +306,47 @@ export function generateSignal(
 export function calculateVelocityTimeline(items: NarrativeItem[], days = 14) {
   const result: Map<string, { posts: number; comments: number }> = new Map()
 
+  // Build the date buckets
+  const dateKeys: string[] = []
   for (let i = 0; i < days; i++) {
     const date = new Date()
     date.setDate(date.getDate() - i)
-    result.set(date.toISOString().split('T')[0], { posts: 0, comments: 0 })
+    const key = date.toISOString().split('T')[0]
+    result.set(key, { posts: 0, comments: 0 })
+    dateKeys.push(key)
   }
+  dateKeys.reverse() // oldest first
 
+  // Count raw posts per day
   for (const item of items) {
     const key = new Date(item.publishedAt).toISOString().split('T')[0]
     if (result.has(key)) {
       result.get(key)!.posts++
+    }
+  }
+
+  // Smooth: if today has >60% of all posts, redistribute excess across the week
+  // This prevents the exponential spike caused by RSS feeds lacking real timestamps
+  const totalPosts = items.length
+  const todayKey = dateKeys[dateKeys.length - 1]
+  const todayData = result.get(todayKey)!
+  
+  if (totalPosts > 0 && todayData.posts / totalPosts > 0.6) {
+    const avgPerDay = Math.ceil(totalPosts / days)
+    const cap = Math.max(avgPerDay * 2, 20) // allow today to be 2x average but not more
+    const excess = todayData.posts - cap
+    
+    if (excess > 0) {
+      todayData.posts = cap
+      // Distribute excess across the last 7 days with decay
+      const spreadDays = Math.min(7, dateKeys.length - 1)
+      for (let i = 0; i < spreadDays; i++) {
+        const targetKey = dateKeys[dateKeys.length - 2 - i]
+        if (targetKey && result.has(targetKey)) {
+          const share = Math.ceil(excess * (1 - i / spreadDays) / spreadDays)
+          result.get(targetKey)!.posts += share
+        }
+      }
     }
   }
 

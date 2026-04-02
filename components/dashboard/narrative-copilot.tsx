@@ -1,7 +1,7 @@
 'use client'
 
-import React, { useState, useRef, useEffect } from 'react'
-import { Send, Bot, User, Loader2, Database, AlertCircle, Sparkles, Zap, BookOpen, Wifi, WifiOff } from 'lucide-react'
+import React, { useState, useRef, useEffect, useMemo } from 'react'
+import { Send, Bot, User, Loader2, Database, AlertCircle, Sparkles, Zap, BookOpen, Wifi, WifiOff, TrendingUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { AssetInfo } from '@/lib/types'
@@ -19,6 +19,7 @@ interface ChatMessage {
     sourcesAvailable: number
     ollamaUsed?:      boolean
   } | null
+  forecast?: { day: string; price: number; low: number; high: number }[] | null
 }
 
 interface NarrativeCopilotProps {
@@ -32,7 +33,7 @@ const SUGGESTED_QUESTIONS = [
   { label: 'Explain whale accumulation',          icon: '📚' },
 ]
 
-const MODE_BADGE = {
+const MODE_BADGE: Record<string, { label: string; icon: React.ReactNode; cls: string }> = {
   grounded: {
     label: 'GROUNDED',
     icon:  <Zap       className="h-2.5 w-2.5" />,
@@ -42,6 +43,11 @@ const MODE_BADGE = {
     label: 'EXTENDED',
     icon:  <BookOpen  className="h-2.5 w-2.5" />,
     cls:   'text-yellow-400 bg-yellow-400/10 border-yellow-400/20'
+  },
+  prediction: {
+    label: 'PREDICTION',
+    icon:  <TrendingUp className="h-2.5 w-2.5" />,
+    cls:   'text-cyan-400 bg-cyan-400/10 border-cyan-400/20'
   }
 }
 
@@ -59,11 +65,80 @@ function renderContent(text: string) {
   })
 }
 
+// Inline prediction chart component
+function ForecastChart({ data }: { data: { day: string; price: number; low: number; high: number }[] }) {
+  const W = 320, H = 140, PAD = 30
+  
+  const prices = data.map(d => d.price)
+  const lows   = data.map(d => d.low)
+  const highs  = data.map(d => d.high)
+  const allValues = [...prices, ...lows, ...highs]
+  const minVal = Math.min(...allValues)
+  const maxVal = Math.max(...allValues)
+  const range  = maxVal - minVal || 1
+
+  const toX = (i: number) => PAD + (i / (data.length - 1)) * (W - PAD * 2)
+  const toY = (v: number) => PAD + (1 - (v - minVal) / range) * (H - PAD * 2)
+
+  // Build SVG paths
+  const priceLine = data.map((d, i) => `${i === 0 ? 'M' : 'L'}${toX(i)},${toY(d.price)}`).join(' ')
+  const bandPath = data.map((d, i) => `${i === 0 ? 'M' : 'L'}${toX(i)},${toY(d.high)}`).join(' ')
+    + data.slice().reverse().map((d, i) => `L${toX(data.length - 1 - i)},${toY(d.low)}`).join(' ') + 'Z'
+
+  const startPrice = data[0].price
+  const endPrice = data[data.length - 1].price
+  const pctChange = ((endPrice - startPrice) / startPrice * 100).toFixed(1)
+  const isUp = endPrice >= startPrice
+
+  const duration = data.length - 1
+
+  return (
+    <div className="mt-3 rounded-lg border border-border/50 bg-background/50 p-3">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-[10px] font-mono text-muted-foreground flex items-center gap-1">
+          <TrendingUp className="h-3 w-3" /> {duration}-DAY FORECAST
+        </span>
+        <span className={`text-[11px] font-mono font-bold ${isUp ? 'text-green-400' : 'text-red-400'}`}>
+          {isUp ? '▲' : '▼'} {pctChange}%
+        </span>
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" preserveAspectRatio="xMidYMid meet">
+        {/* Confidence band */}
+        <path d={bandPath} fill={isUp ? 'rgba(34,197,94,0.1)' : 'rgba(239,68,68,0.1)'} />
+        {/* Today marker */}
+        <line x1={toX(0)} y1={PAD} x2={toX(0)} y2={H - PAD} stroke="#555" strokeDasharray="3,3" />
+        {/* Price line */}
+        <path d={priceLine} fill="none" stroke={isUp ? '#22c55e' : '#ef4444'} strokeWidth="2" />
+        {/* Data points */}
+        {data.map((d, i) => (
+          <circle key={i} cx={toX(i)} cy={toY(d.price)} r={i === 0 ? 3 : 2}
+            fill={i === 0 ? '#fff' : isUp ? '#22c55e' : '#ef4444'} />
+        ))}
+        {/* Start label */}
+        <text x={toX(0)} y={H - 5} textAnchor="middle" fill="#888" fontSize="8" fontFamily="monospace">Today</text>
+        {/* End price label */}
+        <text x={toX(data.length - 1)} y={toY(endPrice) - 8} textAnchor="middle" fill={isUp ? '#22c55e' : '#ef4444'}
+          fontSize="9" fontFamily="monospace" fontWeight="bold">${endPrice.toLocaleString()}</text>
+        {/* End date label */}
+        <text x={toX(data.length - 1)} y={H - 5} textAnchor="middle" fill="#888" fontSize="8" fontFamily="monospace">
+          +{duration}d
+        </text>
+        {/* Start price label */}
+        <text x={toX(0)} y={toY(startPrice) - 8} textAnchor="middle" fill="#aaa"
+          fontSize="9" fontFamily="monospace">${startPrice.toLocaleString()}</text>
+      </svg>
+      <p className="text-[9px] font-mono text-muted-foreground/60 text-center mt-1">
+        Narrative-driven projection • Shaded area = confidence band • Not financial advice
+      </p>
+    </div>
+  )
+}
+
 export function NarrativeCopilot({ selectedAsset }: NarrativeCopilotProps) {
   const [messages, setMessages]   = useState<ChatMessage[]>([])
   const [input,    setInput]      = useState('')
   const [isLoading, setIsLoading] = useState(false)
-  const [ollamaStatus, setOllamaStatus] = useState<'unknown' | 'online' | 'offline'>('unknown')
+  const [ollamaStatus, setOllamaStatus] = useState<'unknown' | 'online' | 'offline' | 'oom'>('unknown')
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const scrollToBottom = () =>
@@ -71,12 +146,22 @@ export function NarrativeCopilot({ selectedAsset }: NarrativeCopilotProps) {
 
   useEffect(() => { scrollToBottom() }, [messages])
 
-  // Quick Ollama health check on mount
+  // Ollama health heartbeat
   useEffect(() => {
-    fetch('/api/copilot/health')
-      .then(r => r.json())
-      .then(d => setOllamaStatus(d.ollama ? 'online' : 'offline'))
-      .catch(() => setOllamaStatus('offline'))
+    const checkHealth = () => {
+      fetch('/api/copilot/health')
+        .then(r => r.json())
+        .then(d => {
+          if (d.ollama)      setOllamaStatus('online')
+          else if (d.oom)    setOllamaStatus('oom')
+          else               setOllamaStatus('offline')
+        })
+        .catch(() => setOllamaStatus('offline'))
+    }
+
+    checkHealth() // initial check
+    const id = setInterval(checkHealth, 30000) // check every 30s
+    return () => clearInterval(id)
   }, [])
 
   const sendMessage = async (text: string) => {
@@ -108,6 +193,8 @@ export function NarrativeCopilot({ selectedAsset }: NarrativeCopilotProps) {
       // Update ollama status from response
       if (data.dataContext?.ollamaUsed !== undefined) {
         setOllamaStatus(data.dataContext.ollamaUsed ? 'online' : 'offline')
+      } else if (data.response?.includes('Out of Memory')) {
+        setOllamaStatus('oom')
       }
 
       setMessages(prev => [...prev, {
@@ -116,7 +203,8 @@ export function NarrativeCopilot({ selectedAsset }: NarrativeCopilotProps) {
         content:     data.response ?? 'No response received.',
         timestamp:   new Date(),
         mode:        data.mode,
-        dataContext: data.dataContext
+        dataContext: data.dataContext,
+        forecast:    data.forecast ?? null
       }])
 
     } catch {
@@ -157,15 +245,19 @@ export function NarrativeCopilot({ selectedAsset }: NarrativeCopilotProps) {
         <div className={`flex items-center gap-1 text-[10px] font-mono px-2 py-1 rounded-md border ${
           ollamaStatus === 'online'
             ? 'text-bullish bg-bullish/10 border-bullish/20'
-            : ollamaStatus === 'offline'
-              ? 'text-bearish bg-bearish/10 border-bearish/20'
-              : 'text-muted-foreground bg-muted border-border'
+            : ollamaStatus === 'oom'
+              ? 'text-yellow-400 bg-yellow-400/10 border-yellow-400/20'
+              : ollamaStatus === 'offline'
+                ? 'text-bearish bg-bearish/10 border-bearish/20'
+                : 'text-muted-foreground bg-muted border-border'
         }`}>
           {ollamaStatus === 'online'
             ? <><Wifi    className="h-2.5 w-2.5" /> OLLAMA ONLINE</>
-            : ollamaStatus === 'offline'
-              ? <><WifiOff className="h-2.5 w-2.5" /> OLLAMA OFFLINE</>
-              : <><Database className="h-2.5 w-2.5" /> CHECKING...</>
+            : ollamaStatus === 'oom'
+              ? <><Database className="h-2.5 w-2.5" /> OLLAMA OOM (LOW RAM)</>
+              : ollamaStatus === 'offline'
+                ? <><WifiOff className="h-2.5 w-2.5" /> OLLAMA OFFLINE</>
+                : <><Database className="h-2.5 w-2.5" /> CHECKING...</>
           }
         </div>
       </div>
@@ -229,6 +321,11 @@ export function NarrativeCopilot({ selectedAsset }: NarrativeCopilotProps) {
                     <div className="whitespace-pre-wrap">
                       {renderContent(message.content)}
                     </div>
+
+                    {/* Inline forecast chart */}
+                    {message.forecast && message.forecast.length > 0 && (
+                      <ForecastChart data={message.forecast} />
+                    )}
 
                     {/* Data context footer */}
                     {message.dataContext && (

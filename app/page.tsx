@@ -11,8 +11,9 @@ import { CryptoPriceChart } from '@/components/dashboard/crypto-price-chart'
 import { NewsVolumeHeatmap } from '@/components/dashboard/news-volume-heatmap'
 import { ConflictPanel } from '@/components/dashboard/conflict-panel'
 import { RecentNarrativesFeed } from '@/components/dashboard/recent-narratives-feed'
+import { BigBoyTrades } from '@/components/dashboard/big-boy-trades'
 import { NarrativeMap } from '@/components/dashboard/narrative-map'
-import { NarrativeCopilot } from '@/components/dashboard/narrative-copilot'
+import { CryptoProphet } from '@/components/dashboard/crypto-prophet'
 import { ClusterDetailModal } from '@/components/dashboard/cluster-detail-modal'
 import { AssetSelector } from '@/components/dashboard/asset-selector'
 import { NarrativeCluster } from '@/lib/types'
@@ -130,14 +131,17 @@ export default function Dashboard() {
 
           {/* Right Column - 1/3 width on large screens */}
           <div className="space-y-6">
-            {/* Copilot */}
-            <NarrativeCopilot selectedAsset={selectedAsset} />
+            {/* Crypto Prophet */}
+            <CryptoProphet selectedAsset={selectedAsset} />
 
             {/* Conflicts */}
             <ConflictPanel conflicts={conflicts} />
 
             {/* Recent Feed */}
             <RecentNarrativesFeed items={data?.narratives ?? []} maxItems={15} />
+
+            {/* Big Boy Trades — Whale Tracker */}
+            <BigBoyTrades trades={data?.whaleTrades} />
           </div>
         </div>
 

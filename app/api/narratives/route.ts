@@ -4,6 +4,7 @@
 
 import { NextResponse } from 'next/server'
 import { fetchAllRSSNarratives } from '@/lib/services/rss-service'
+import { mergeAndSaveNarratives } from '@/lib/services/db-service'
 import {
   clusterNarratives,
   detectConflicts,
@@ -14,6 +15,9 @@ import {
 import { fetchCryptoPrice } from '@/lib/services/crypto-asset-service'
 import { DataSourceStatus, DashboardData, SUPPORTED_ASSETS, AssetInfo } from '@/lib/types'
 import { fetchFearAndGreed } from '@/lib/services/fear-and-greed-service'
+import { fetchDexScreenerData } from '@/lib/services/dexscreener-service'
+import { fetchPolymarketOdds } from '@/lib/services/polymarket-service'
+import { fetchWhaleTrades } from '@/lib/services/whale-service'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -26,17 +30,23 @@ export async function GET(req: Request) {
     const asset: AssetInfo =
       SUPPORTED_ASSETS.find(a => a.symbol === symbolParam) || SUPPORTED_ASSETS[0]
 
-    // Fetch narratives + price + fear & greed in parallel
-    const [rssResult, cryptoPrice, fngResult] = await Promise.all([
+    // Fetch narratives + price + fear & greed + dex + polymarket + whales in parallel
+    const [rssResult, cryptoPrice, fngResult, dexData, polymarket, whaleTrades] = await Promise.all([
       fetchAllRSSNarratives(asset),
       fetchCryptoPrice(asset),
-      fetchFearAndGreed(1)
+      fetchFearAndGreed(1),
+      fetchDexScreenerData(asset),
+      fetchPolymarketOdds(asset),
+      fetchWhaleTrades(asset)
     ])
 
-    const clusters   = clusterNarratives(rssResult.items)
+    // Combine the live fetched data with the historical 7-day database
+    const merged7DayItems = await mergeAndSaveNarratives(rssResult.items, asset.base)
+
+    const clusters   = clusterNarratives(merged7DayItems)
     const conflicts  = detectConflicts(clusters)
-    const velocity   = calculateVelocityTimeline(rssResult.items)
-    const newsVolume = calculateNewsVolume(rssResult.items)
+    const velocity   = calculateVelocityTimeline(merged7DayItems)
+    const newsVolume = calculateNewsVolume(merged7DayItems)
     const signal     = generateSignal(clusters, conflicts, asset)
 
     const dataSources: DataSourceStatus[] = [
@@ -57,11 +67,29 @@ export async function GET(req: Request) {
         status:      fngResult && fngResult.length > 0 ? 'available' as const : 'unavailable' as const,
         lastFetched: new Date(),
         itemCount:   1
+      },
+      {
+        name:        'DexScreener (On-Chain)',
+        status:      dexData ? 'available' as const : 'unavailable' as const,
+        lastFetched: new Date(),
+        itemCount:   dexData ? 1 : 0
+      },
+      {
+        name:        'Polymarket (Prediction)',
+        status:      polymarket && polymarket.length > 0 ? 'available' as const : 'unavailable' as const,
+        lastFetched: new Date(),
+        itemCount:   polymarket?.length || 0
+      },
+      {
+        name:        'Whale Tracker (Solana)',
+        status:      whaleTrades && whaleTrades.length > 0 ? 'available' as const : 'unavailable' as const,
+        lastFetched: new Date(),
+        itemCount:   whaleTrades?.length || 0
       }
     ]
 
     const dashboardData: DashboardData = {
-      narratives:       rssResult.items,
+      narratives:       merged7DayItems,
       clusters,
       cryptoPrice,
       narrativeVelocity: velocity,
@@ -70,7 +98,10 @@ export async function GET(req: Request) {
       lastUpdated: new Date(),
       signal,
       asset,
-      fearAndGreed: fngResult && fngResult.length > 0 ? fngResult[0] : null
+      fearAndGreed: fngResult && fngResult.length > 0 ? fngResult[0] : null,
+      dexData,
+      polymarket,
+      whaleTrades
     }
 
     return NextResponse.json({
@@ -78,10 +109,10 @@ export async function GET(req: Request) {
       data: dashboardData,
       conflicts,
       meta: {
-        totalNarratives:    rssResult.items.length,
+        totalNarratives:    merged7DayItems.length,
         totalClusters:      clusters.length,
-        sourcesAvailable:   rssResult.sources.filter(s => s.available).length,
-        sourcesTotal:       rssResult.sources.length,
+        sourcesAvailable:   rssResult.sources.filter(s => s.available).length + (whaleTrades?.length ? 1 : 0),
+        sourcesTotal:       rssResult.sources.length + 1,
         cryptoPriceAvailable: cryptoPrice?.available ?? false,
         asset
       }

@@ -11,7 +11,7 @@ interface RSSItem {
   description?: string
 }
 
-// Crypto-aware sentiment analysis
+// Crypto-aware sentiment analysis (updated with negation detection)
 function analyzeSentiment(text: string): SentimentType {
   const t = text.toLowerCase()
 
@@ -29,6 +29,17 @@ function analyzeSentiment(text: string): SentimentType {
   let bull = 0, bear = 0
   bullishKeywords.forEach(k => { if (t.includes(k)) bull++ })
   bearishKeywords.forEach(k => { if (t.includes(k)) bear++ })
+
+  // Negation check (e.g. "not bullish")
+  const negations = ['not', 'no', 'never', 'unlikely', 'stops', 'fails']
+  const hasNegation = negations.some(n => t.includes(`${n} `))
+
+  if (hasNegation) {
+    // If negation exists, swap or neutralize
+    if (bull > bear) return 'bearish'
+    if (bear > bull) return 'bullish'
+    return 'neutral'
+  }
 
   if (bull > bear) return 'bullish'
   if (bear > bull) return 'bearish'
@@ -109,18 +120,33 @@ async function fetchRSS(url: string): Promise<RSSItem[]> {
 function rssToNarratives(items: RSSItem[], source: string, asset: AssetInfo): NarrativeItem[] {
   return items.map((item, i) => {
     const fullText = `${item.title} ${item.description || ''}`
+    
+    // Date Jitter: if pubDate is missing, spread items over the last 12 hours 
+    // to avoid the "Everything at once" spike in velocity charts
+    let pubDate = item.pubDate ? new Date(item.pubDate) : new Date()
+    if (!item.pubDate) {
+      const offset = Math.floor(Math.random() * 12 * 60 * 60 * 1000)
+      pubDate = new Date(Date.now() - offset)
+    }
+
+    // Stable ID for deduplication: use source + slugified link (or title)
+    // This prevents the same item from appearing multiple times if fetched again
+    const slug = (item.link || item.title).replace(/[^a-z0-9]/gi, '-').toLowerCase().slice(-50)
+    const id = `${source.toLowerCase().replace(/[^a-z0-9]/g, '')}-${slug}`
+
     return {
-      id:          `${source}-${Date.now()}-${i}`,
+      id,
       title:       item.title,
       content:     item.description || '',
       source,
       sourceUrl:   item.link,
-      publishedAt: item.pubDate ? new Date(item.pubDate) : new Date(),
+      publishedAt: pubDate,
       sentiment:   analyzeSentiment(fullText),
       keywords:    extractKeywords(fullText, asset)
     }
   })
 }
+
 
 // Reddit crypto subreddits (asset-aware)
 async function fetchRedditCrypto(asset: AssetInfo): Promise<NarrativeItem[]> {
@@ -152,23 +178,44 @@ async function fetchCoinDeskNews(asset: AssetInfo): Promise<NarrativeItem[]> {
   return rssToNarratives(items, 'CoinDesk', asset)
 }
 
+// X.com / Twitter — via RSSHub bridge for social crypto mentions
+async function fetchTwitterCrypto(asset: AssetInfo): Promise<NarrativeItem[]> {
+  const symbol = asset.base.toLowerCase()
+  const feeds = [
+    { url: `https://rsshub.app/twitter/search/${encodeURIComponent(symbol + ' crypto')}`, source: 'X.com' },
+    { url: `https://nitter.privacydev.net/${symbol}/rss`, source: 'X.com (Nitter)' },
+  ]
+  const results: NarrativeItem[] = []
+  for (const feed of feeds) {
+    try {
+      const items = await fetchRSS(feed.url)
+      results.push(...rssToNarratives(items, feed.source, asset))
+    } catch {
+      // X.com bridges are unreliable — silently skip
+    }
+  }
+  return results
+}
+
 // Aggregate all RSS sources
 export async function fetchAllRSSNarratives(asset: AssetInfo): Promise<{
   items: NarrativeItem[]
   sources: { name: string; count: number; available: boolean }[]
 }> {
-  const [reddit, google, coindesk] = await Promise.all([
+  const [reddit, google, coindesk, twitter] = await Promise.all([
     fetchRedditCrypto(asset),
     fetchGoogleNewsCrypto(asset),
-    fetchCoinDeskNews(asset)
+    fetchCoinDeskNews(asset),
+    fetchTwitterCrypto(asset)
   ])
 
   return {
-    items: [...reddit, ...google, ...coindesk],
+    items: [...reddit, ...google, ...coindesk, ...twitter],
     sources: [
       { name: 'Reddit',      count: reddit.length,   available: reddit.length > 0   },
       { name: 'Google News', count: google.length,   available: google.length > 0   },
-      { name: 'CoinDesk',   count: coindesk.length, available: coindesk.length > 0 }
+      { name: 'CoinDesk',    count: coindesk.length, available: coindesk.length > 0 },
+      { name: 'X.com',       count: twitter.length,  available: twitter.length > 0  }
     ]
   }
 }
