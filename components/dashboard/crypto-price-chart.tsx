@@ -10,14 +10,18 @@ import {
   Tooltip,
   ReferenceLine
 } from 'recharts'
-import { TrendingUp, TrendingDown, Minus, AlertCircle } from 'lucide-react'
-import { CryptoPriceData, SignalData, AssetInfo } from '@/lib/types'
+import { TrendingUp, TrendingDown, Minus, AlertCircle, RefreshCw } from 'lucide-react'
+import { CryptoPriceData, SignalData, AssetInfo, HourlyForecastPoint } from '@/lib/types'
 import { calculatePriceTrend, getSupportResistance } from '@/lib/services/crypto-asset-service'
+import { useState } from 'react'
 
 interface CryptoPriceChartProps {
   data:   CryptoPriceData | null
   signal: SignalData | null
   asset:  AssetInfo
+  hourlyForecast?: HourlyForecastPoint[] | null
+  isLoadingForecast?: boolean
+  onRefreshForecast?: () => void
 }
 
 const SIGNAL_STYLES = {
@@ -26,7 +30,8 @@ const SIGNAL_STYLES = {
   HOLD: { bg: 'bg-muted',       text: 'text-muted-foreground', border: 'border-border', dot: '#6b7280' }
 }
 
-export function CryptoPriceChart({ data, signal, asset }: CryptoPriceChartProps) {
+export function CryptoPriceChart({ data, signal, asset, hourlyForecast, isLoadingForecast, onRefreshForecast }: CryptoPriceChartProps) {
+  const [selectedHour, setSelectedHour] = useState(0)
   const trend = useMemo(() => {
     if (!data?.available || !data.priceHistory.length) return 'unknown'
     return calculatePriceTrend(data.priceHistory)
@@ -80,6 +85,8 @@ export function CryptoPriceChart({ data, signal, asset }: CryptoPriceChartProps)
 
   const isPositive = data.change24h >= 0
   const signalStyle = signal ? SIGNAL_STYLES[signal.type] : SIGNAL_STYLES.HOLD
+
+  const projectedPoint = hourlyForecast ? hourlyForecast[selectedHour] : null
 
   return (
     <div className="rounded-lg border border-border bg-card">
@@ -170,6 +177,91 @@ export function CryptoPriceChart({ data, signal, asset }: CryptoPriceChartProps)
           {signal.reason}
         </div>
       )}
+
+      {/* Quantum Horizon Slider - 24H Price Shift */}
+      <style jsx>{`
+        input[type='range']::-webkit-slider-thumb {
+          -webkit-appearance: none;
+          appearance: none;
+          width: 18px;
+          height: 18px;
+          border-radius: 50%;
+          background: var(--primary);
+          cursor: pointer;
+          border: 2px solid white;
+          box-shadow: 0 0 10px var(--primary);
+        }
+        input[type='range']::-moz-range-thumb {
+          width: 18px;
+          height: 18px;
+          border-radius: 50%;
+          background: var(--primary);
+          cursor: pointer;
+          border: 2px solid white;
+          box-shadow: 0 0 10px var(--primary);
+        }
+      `}</style>
+
+      <div className={`px-4 py-6 bg-primary/5 border-b border-border transition-opacity duration-300 ${
+        isLoadingForecast ? 'opacity-50 pointer-events-none' : 'opacity-100'
+      }`}>
+        <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center gap-3">
+            <div className={`h-2.5 w-2.5 rounded-full ${isLoadingForecast ? 'bg-primary animate-ping' : 'bg-primary shadow-[0_0_8px_var(--primary)] animate-pulse'}`} />
+            <span className="text-[11px] font-mono font-black text-primary tracking-[0.25em] uppercase">QUANTUM HORIZON</span>
+            
+            <button
+              onClick={onRefreshForecast}
+              disabled={isLoadingForecast}
+              className={`p-1.5 rounded-md bg-primary/10 hover:bg-primary/20 text-primary transition-all ${
+                isLoadingForecast ? 'animate-spin' : ''
+              }`}
+              title="Refresh Predictions"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          
+          {(hourlyForecast && hourlyForecast.length > 0) ? (
+            <div className="flex items-baseline gap-2">
+              <span className="text-[10px] font-mono text-muted-foreground font-bold italic">T+{projectedPoint?.hour}H PROJECTED:</span>
+              <span className={`text-base font-mono font-black ${
+                (projectedPoint?.changePercent ?? 0) >= 0 ? 'text-bullish' : 'text-bearish'
+              }`}>
+                {projectedPoint ? formatPrice(projectedPoint.price) : 'N/A'}
+              </span>
+              <span className={`text-xs font-mono font-black px-1.5 py-0.5 rounded ${
+                (projectedPoint?.changePercent ?? 0) >= 0 ? 'bg-bullish/20 text-bullish' : 'bg-bearish/20 text-bearish'
+              }`}>
+                {(projectedPoint?.changePercent ?? 0) >= 0 ? '+' : ''}{projectedPoint?.changePercent.toFixed(2)}%
+              </span>
+            </div>
+          ) : (
+            <span className="text-[10px] font-mono text-primary font-bold animate-pulse">SYNCHRONIZING VISION...</span>
+          )}
+        </div>
+        
+        <div className="relative h-8 flex items-center group">
+          <input
+            type="range"
+            min="0"
+            max="24"
+            value={selectedHour}
+            onChange={(e) => setSelectedHour(parseInt(e.target.value))}
+            disabled={isLoadingForecast || !hourlyForecast}
+            className="w-full h-2 bg-muted-foreground/30 rounded-full appearance-none cursor-pointer outline-none transition-all"
+          />
+          
+          {/* Hour markers */}
+          <div className="absolute top-6 left-0 w-full flex justify-between px-1">
+            {[0, 6, 12, 18, 24].map(h => (
+              <span key={h} className="text-[9px] font-mono font-bold text-muted-foreground/60">
+                {h === 0 ? 'NOW' : `+${h}H`}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
 
       {/* Chart */}
       <div className="p-4">

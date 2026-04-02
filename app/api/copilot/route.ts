@@ -11,7 +11,7 @@ import { mergeAndSaveNarratives } from '@/lib/services/db-service'
 import { fetchDexScreenerData } from '@/lib/services/dexscreener-service'
 import { fetchPolymarketOdds } from '@/lib/services/polymarket-service'
 import { fetchWhaleTrades } from '@/lib/services/whale-service'
-import { DexScreenerData, PolymarketData } from '@/lib/types'
+import { DexScreenerData, PolymarketData, HourlyForecastPoint } from '@/lib/types'
 import { fetchCryptoPrice } from '@/lib/services/crypto-asset-service'
 
 export const dynamic = 'force-dynamic'
@@ -22,8 +22,9 @@ const OLLAMA_URL = 'http://localhost:11434/api/generate'
 const PREFERRED_MODELS = ['qwen2.5:7b', 'qwen2:7b', 'qwen:8b', 'llama3:8b', 'mistral:7b']
 
 interface CopilotRequest {
-  message: string
+  message?: string
   symbol?: string
+  forecastOnly?: boolean
 }
 
 type QueryMode = 'grounded' | 'extended' | 'prediction'
@@ -136,6 +137,30 @@ async function getBestAvailableModel(): Promise<string> {
   }
 }
 
+async function callOllama(prompt: string): Promise<string> {
+  const model = await getBestAvailableModel()
+  const res = await fetch(OLLAMA_URL, {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model:  model,
+      prompt,
+      stream: false,
+      options: { temperature: 0.6, top_p: 0.9, num_predict: 2048, num_ctx: 8192 }
+    }),
+    signal: AbortSignal.timeout(60000),
+    cache: 'no-store'
+  })
+  if (!res.ok) {
+    const err = await res.text().catch(() => 'Unknown error')
+    throw new Error(`Ollama error ${res.status}: ${err}`)
+  }
+  const data = await res.json()
+  const text: string = data.response ?? ''
+  const thinkEnd = text.indexOf('</think>')
+  return (thinkEnd !== -1 ? text.slice(thinkEnd + 8) : text).trim()
+}
+
 // ─── 3. PROMPT BUILDER (DATA-FIRST v3.0) ──────────────────────────────────────
 function buildPrompt(question: string, ctx: SystemContext, forecastDays: number): string {
   const { asset, clusters, signal, dataAvailable, fearAndGreed, whaleTrades, rawNarratives } = ctx
@@ -213,50 +238,72 @@ function generateForecast(ctx: SystemContext, totalDays: number = 7): ForecastCa
   return points
 }
 
-async function callOllama(prompt: string): Promise<string> {
-  const model = await getBestAvailableModel()
-  const res = await fetch(OLLAMA_URL, {
-    method:  'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model:  model,
-      prompt,
-      stream: false,
-      options: { temperature: 0.6, top_p: 0.9, num_predict: 2048, num_ctx: 8192 }
-    }),
-    signal: AbortSignal.timeout(60000),
-    cache: 'no-store'
-  })
-  if (!res.ok) {
-    const err = await res.text().catch(() => 'Unknown error')
-    throw new Error(`Ollama error ${res.status}: ${err}`)
+function generateHourlyForecast(ctx: SystemContext): HourlyForecastPoint[] {
+  if (!ctx.currentPrice || ctx.currentPrice <= 0) return []
+  const price = ctx.currentPrice
+  const { signal, sentiment, clusters } = ctx
+  let dailyDrift = 0
+  if (signal) {
+    if (signal.type === 'BUY')  dailyDrift = 0.005 + (signal.probability / 10000)
+    if (signal.type === 'SELL') dailyDrift = -0.005 - (signal.probability / 10000)
+    if (signal.type === 'HOLD') dailyDrift = 0.001 * (Math.random() > 0.5 ? 1 : -1)
   }
-  const data = await res.json()
-  const text: string = data.response ?? ''
-  const thinkEnd = text.indexOf('</think>')
-  return (thinkEnd !== -1 ? text.slice(thinkEnd + 8) : text).trim()
+  if (sentiment.total > 0) {
+    const sentimentBias = (sentiment.bullish - sentiment.bearish) / sentiment.total
+    dailyDrift += sentimentBias * 0.005
+  }
+  const conflictFactor = 1 + (ctx.conflicts.length * 0.05)
+  dailyDrift = dailyDrift / conflictFactor
+  const avgVelocity = clusters.length > 0 ? clusters.reduce((s: number, c: any) => s + (c.velocity || 0), 0) / clusters.length : 0
+  const volatilityMultiplier = (1 + Math.min(avgVelocity / 40, 0.8)) * conflictFactor
+  
+  // Hourly drift
+  const hourlyDrift = dailyDrift / 24
+  const points: HourlyForecastPoint[] = []
+  
+  for (let i = 0; i <= 24; i++) {
+    const noise = (Math.random() - 0.48) * 0.005 * volatilityMultiplier
+    const totalChange = (hourlyDrift * i) + noise
+    const projectedPrice = price * (1 + totalChange)
+    const changePercent = totalChange * 100
+    
+    points.push({
+      hour: i,
+      price: Math.round(projectedPrice * 100) / 100,
+      changePercent: Math.round(changePercent * 100) / 100,
+      sentiment: totalChange > 0 ? 'bullish' : totalChange < 0 ? 'bearish' : 'neutral'
+    })
+  }
+  return points
 }
 
 export async function POST(request: Request) {
   try {
     const body: CopilotRequest = await request.json()
-    const { message, symbol = 'BTCUSDT' } = body
-    if (!message?.trim()) return NextResponse.json({ response: 'Ask a question.', mode: null })
+    const { message = '', symbol = 'BTCUSDT', forecastOnly = false } = body
+    
     const asset = SUPPORTED_ASSETS.find(a => a.symbol === symbol) || SUPPORTED_ASSETS[0]
     const { mode, days } = routeQuery(message)
     const ctx = await fetchSystemContext(asset, mode)
-    const prompt = buildPrompt(message, ctx, days)
-    let response: string
-    try {
-      response = await callOllama(prompt)
-      if (!response) throw new Error('Empty')
-    } catch (ollamaErr: any) {
-      console.error('[Copilot] Ollama Error:', ollamaErr.message)
-      response = buildFallbackResponse(message, ctx)
+    
+    let response = ''
+    if (!forecastOnly && message.trim()) {
+      const prompt = buildPrompt(message, ctx, days)
+      try {
+        response = await callOllama(prompt)
+        if (!response) throw new Error('Empty')
+      } catch (ollamaErr: any) {
+        console.error('[Copilot] Ollama Error:', ollamaErr.message)
+        response = buildFallbackResponse(message, ctx)
+      }
     }
-    const forecast = mode === 'prediction' ? generateForecast(ctx, days) : null
+    
+    const forecast = (mode === 'prediction' || forecastOnly) ? generateForecast(ctx, days) : null
+    const hourlyForecast = generateHourlyForecast(ctx)
+    
     return NextResponse.json({
-      response, mode, forecast,
+      response: response || (forecastOnly ? 'Forecast update success.' : 'Ask a question.'),
+      mode, forecast, hourlyForecast,
       dataContext: {
         narrativeCount:   ctx.sentiment.total,
         clusterCount:     ctx.clusters.length,
@@ -273,12 +320,19 @@ export async function POST(request: Request) {
 }
 
 function buildFallbackResponse(question: string, ctx: SystemContext): string {
-  const { asset, signal, clusters, sentiment, dataAvailable } = ctx
-  const q = question.toLowerCase()
-  if (!dataAvailable) return `⚠️ Ollama offline. Check connection.`
-  if (q.includes('signal') || q.includes('buy') || q.includes('sell')) {
-    return signal ? `**${asset.base} Signal: ${signal.type}** (${signal.probability}%)\n\n${signal.reason}\n\n⚠️ *Ollama offline.*` : 'N/A'
-  }
+  const { asset, signal, clusters, sentiment, conflicts } = ctx
   const dom = sentiment.bullish >= sentiment.bearish ? 'BULLISH' : 'BEARISH'
-  return `**${asset.base} Overview:** ${clusters.length} clusters, Signal: ${signal?.type ?? 'N/A'}, Sentiment: ${dom}\n\n⚠️ *Ollama offline — rule-based summary.*`
+  
+  return `### ${asset.base} Overview: ${clusters.length} clusters, Signal: ${signal?.type ?? 'HOLD'}, Sentiment: ${dom}
+
+---
+⚠️ **Ollama Offline — Intelligent Fallback Mode**
+
+Based on my internal narrative engine:
+- **Active Clusters**: ${clusters.length}
+- **Market Signal**: ${signal?.type || 'HOLD'} (${signal?.probability || 0}% Probability)
+- **Conflicts**: ${conflicts.length} narrative contradictions detected.
+
+**You need Ollama on your local device to run the full OMEGA Intelligence model.**
+`
 }

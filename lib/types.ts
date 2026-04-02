@@ -140,6 +140,13 @@ export interface ForecastCandle {
   close: number
 }
 
+export interface HourlyForecastPoint {
+  hour: number
+  price: number
+  changePercent: number
+  sentiment: SentimentType
+}
+
 export interface CryptoPricePoint {
   date: string
   price: number

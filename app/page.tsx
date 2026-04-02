@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNarratives } from '@/hooks/use-narratives'
 import { DashboardHeader } from '@/components/dashboard/header'
 import { DataStatusPanel } from '@/components/dashboard/data-status-panel'
@@ -26,6 +26,37 @@ export default function Dashboard() {
   } = useNarratives()
 
   const [selectedCluster, setSelectedCluster] = useState<NarrativeCluster | null>(null)
+  const [hourlyForecast, setHourlyForecast] = useState<any[] | null>(null)
+  const [isForecastLoading, setIsForecastLoading] = useState(false)
+
+  const updateForecast = async (asset = selectedAsset) => {
+    setIsForecastLoading(true)
+    try {
+      const res = await fetch('/api/copilot', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ 
+          symbol: asset.symbol,
+          forecastOnly: true 
+        })
+      })
+      const data = await res.json()
+      if (data.hourlyForecast) {
+        setHourlyForecast(data.hourlyForecast)
+      }
+    } catch (err) {
+      console.error('[Dashboard] Forecast update failed:', err)
+    } finally {
+      setIsForecastLoading(false)
+    }
+  }
+
+  // Watch for asset change or data ready to refresh forecast
+  useEffect(() => {
+    if (data) {
+      updateForecast(selectedAsset)
+    }
+  }, [selectedAsset, !!data])
 
   // Loading state
   if (isLoading && !data) {
@@ -81,6 +112,9 @@ export default function Dashboard() {
             data={data?.cryptoPrice ?? null}
             signal={data?.signal ?? null}
             asset={selectedAsset}
+            hourlyForecast={hourlyForecast}
+            isLoadingForecast={isForecastLoading}
+            onRefreshForecast={() => updateForecast()}
           />
         </div>
 
@@ -132,7 +166,10 @@ export default function Dashboard() {
           {/* Right Column - 1/3 width on large screens */}
           <div className="space-y-6">
             {/* Crypto Prophet */}
-            <CryptoProphet selectedAsset={selectedAsset} />
+            <CryptoProphet
+              selectedAsset={selectedAsset}
+              onForecastGenerated={setHourlyForecast}
+            />
 
             {/* Conflicts */}
             <ConflictPanel conflicts={conflicts} />

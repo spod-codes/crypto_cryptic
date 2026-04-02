@@ -24,6 +24,7 @@ interface ChatMessage {
 
 interface CryptoProphetProps {
   selectedAsset?: AssetInfo
+  onForecastGenerated?: (forecast: any[] | null) => void
 }
 
 const SUGGESTED_QUESTIONS = [
@@ -159,7 +160,7 @@ function ForecastChart({ data }: { data: { day: string; open: number; high: numb
   )
 }
 
-export function CryptoProphet({ selectedAsset }: CryptoProphetProps) {
+export function CryptoProphet({ selectedAsset, onForecastGenerated }: CryptoProphetProps) {
   const [messages, setMessages]   = useState<ChatMessage[]>([])
   const [input,    setInput]      = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -220,6 +221,11 @@ export function CryptoProphet({ selectedAsset }: CryptoProphetProps) {
         setOllamaStatus(data.dataContext.ollamaUsed ? 'online' : 'offline')
       } else if (data.response?.includes('Out of Memory')) {
         setOllamaStatus('oom')
+      }
+
+      // Trigger forecast callback for the dashboard
+      if (data.hourlyForecast && onForecastGenerated) {
+        onForecastGenerated(data.hourlyForecast)
       }
 
       setMessages(prev => [...prev, {
