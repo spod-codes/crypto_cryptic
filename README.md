@@ -35,10 +35,9 @@ This project features a locally-hosted **Narrative Intelligence Assistant** powe
 ### Installation
 1.  **Clone the repository:**
     ```bash
-    git clone https://github.com/spod-codes/silver_narrative_intelligence.git
-    cd silver-narrative-intelligence
+    git clone https://github.com/spod-codes/crypto_cryptic.git
+    cd crypto_cryptic
     ```
-    *(Note: The GitHub path may change once renamed to `crypto-cryptic`)*
 
 2.  **Install Dependencies:**
     ```bash
