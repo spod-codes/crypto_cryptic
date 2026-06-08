@@ -1,5 +1,29 @@
 [
   {
+    "id": "coindesk-2026-04-02-ne-blockchain-tasks-on-a-quantum-computer-for-the-first-time",
+    "title": "Startup lets researchers mine blockchain tasks on a quantum computer for the first time",
+    "content": "Built with advice and hardware access from D-Wave, the testnet has drawn 13,000 sign-ups and early work from six research teams, but remains an experimental environment rather than a live mainnet.",
+    "source": "CoinDesk",
+    "sourceUrl": "https://www.coindesk.com/markets/2026/04/02/startup-lets-researchers-mine-blockchain-tasks-on-a-quantum-computer-for-the-first-time",
+    "publishedAt": "2026-04-02T12:00:00.000Z",
+    "sentiment": "bullish",
+    "keywords": [
+      "blockchain"
+    ]
+  },
+  {
+    "id": "coindesk-2026-04-02--a-24-7-banking-hub-that-blends-traditional-cash-with-crypto",
+    "title": "SoFi announces 24/7 banking hub that blends traditional cash with crypto",
+    "content": "The new service lets companies hold dollars, convert to stablecoins and move money instantly within a regulated bank.",
+    "source": "CoinDesk",
+    "sourceUrl": "https://www.coindesk.com/business/2026/04/02/sofi-is-launching-a-24-7-banking-hub-that-blends-traditional-cash-with-crypto",
+    "publishedAt": "2026-04-02T12:00:00.000Z",
+    "sentiment": "bearish",
+    "keywords": [
+      "crypto"
+    ]
+  },
+  {
     "id": "coindesk-2026-04-02-w-stock-exchange-is-taking-an-aerospace-giant-public-onchain",
     "title": "Europe's first blockchain IPO is here: France’s new exchange is taking aerospace firm public onchain",
     "content": "The move positions Lise and ST Group as an early test case for going public directly on blockchain rails within EU rules.",

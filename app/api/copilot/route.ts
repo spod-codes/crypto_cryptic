@@ -320,19 +320,12 @@ export async function POST(request: Request) {
 }
 
 function buildFallbackResponse(question: string, ctx: SystemContext): string {
-  const { asset, signal, clusters, sentiment, conflicts } = ctx
+  const { asset, signal, clusters, sentiment, dataAvailable } = ctx
+  const q = question.toLowerCase()
+  if (!dataAvailable) return `⚠️ Ollama offline. Check connection.`
+  if (q.includes('signal') || q.includes('buy') || q.includes('sell')) {
+    return signal ? `**${asset.base} Signal: ${signal.type}** (${signal.probability}%)\n\n${signal.reason}\n\n⚠️ *Ollama offline.*` : 'N/A'
+  }
   const dom = sentiment.bullish >= sentiment.bearish ? 'BULLISH' : 'BEARISH'
-  
-  return `### ${asset.base} Overview: ${clusters.length} clusters, Signal: ${signal?.type ?? 'HOLD'}, Sentiment: ${dom}
-
----
-⚠️ **Ollama Offline — Intelligent Fallback Mode**
-
-Based on my internal narrative engine:
-- **Active Clusters**: ${clusters.length}
-- **Market Signal**: ${signal?.type || 'HOLD'} (${signal?.probability || 0}% Probability)
-- **Conflicts**: ${conflicts.length} narrative contradictions detected.
-
-**You need Ollama on your local device to run the full OMEGA Intelligence model.**
-`
+  return `**${asset.base} Overview:** ${clusters.length} clusters, Signal: ${signal?.type ?? 'N/A'}, Sentiment: ${dom}\n\n⚠️ *Ollama offline — rule-based summary.*`
 }
